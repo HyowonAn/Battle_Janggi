@@ -17,34 +17,24 @@ const CONFIG = {
     riverFill:          'rgba(110, 170, 220, 0.07)',
     riverText:          'rgba(70, 38, 10, 0.50)',
     selectedRing:       'rgba(255, 210, 0, 0.92)',
+    moveHint:           'rgba(80, 200, 80, 0.72)',   // green dot on empty square
+    captureHint:        'rgba(255, 80, 30, 0.80)',   // red ring on capturable enemy
   },
 };
 
 // ============================================================
 // Side Definitions
 // ============================================================
-// cho (초/楚): top side,    rows 0-4  — displayed in blue
-// han (한/漢): bottom side, rows 5-9  — displayed in red
+// cho (초/楚): top side, rows 0-4  — displayed in blue
+// han (한/漢): bottom side, rows 5-9 — displayed in red
 const SIDES = {
-  cho: {
-    label:     '초나라',
-    color:     '#1A5FA8',
-    darkColor: '#0D3B6E',
-    fillColor: '#EEF4FF',
-  },
-  han: {
-    label:     '한나라',
-    color:     '#C41230',
-    darkColor: '#8B0019',
-    fillColor: '#FFF2F2',
-  },
+  cho: { label: '초나라', color: '#1A5FA8', darkColor: '#0D3B6E', fillColor: '#EEF4FF' },
+  han: { label: '한나라', color: '#C41230', darkColor: '#8B0019', fillColor: '#FFF2F2' },
 };
 
 // ============================================================
 // Piece Type Definitions
 // ============================================================
-// Each type carries a display character and Korean label per side.
-// Cho uses 楚/砲/卒; Han uses 漢/包/兵 to distinguish sides visually.
 const PIECE_TYPES = {
   king:    { cho: { char: '楚', label: '왕(楚)' }, han: { char: '漢', label: '왕(漢)' } },
   cha:     { cho: { char: '車', label: '차(車)' }, han: { char: '車', label: '차(車)' } },
@@ -58,8 +48,8 @@ const PIECE_TYPES = {
 // ============================================================
 // Palace Definitions
 // ============================================================
-// Cho palace: top-center  (rows 0-2, cols 3-5)
-// Han palace: bottom-center (rows 7-9, cols 3-5)
+// cho palace: top-center  (rows 0-2, cols 3-5)
+// han palace: bottom-center (rows 7-9, cols 3-5)
 const PALACES = {
   cho: { colMin: 3, colMax: 5, rowMin: 0, rowMax: 2 },
   han: { colMin: 3, colMax: 5, rowMin: 7, rowMax: 9 },
@@ -70,9 +60,6 @@ const PALACES = {
 // ============================================================
 // 9 × 10 = 90 intersection nodes.
 // Each node: { col, row, piece }  where piece is null or a piece object.
-//
-//  col: 0 = leftmost,  8 = rightmost
-//  row: 0 = cho (top), 9 = han (bottom)
 const nodes = Array.from({ length: CONFIG.COLS }, (_, col) =>
   Array.from({ length: CONFIG.ROWS }, (_, row) => ({
     col,
@@ -84,10 +71,6 @@ const nodes = Array.from({ length: CONFIG.COLS }, (_, col) =>
 // ============================================================
 // Initial Piece Placement  (표준형 / Standard Layout)
 // ============================================================
-//  - King (궁)    : palace center — col 4, rows 1 (cho) / 8 (han)
-//  - Guards (사)  : cols 3 & 5 of the back rank
-//  - Cannons (포) : cols 1 & 7 of the second inner row
-//  - Soldiers     : even cols (0,2,4,6,8) of the forward row
 const INITIAL_PIECES = [
   // ── Cho side (top, rows 0-3) ──────────────────────────────
   { type: 'cha',     side: 'cho', col: 0, row: 0 },
@@ -127,9 +110,11 @@ const INITIAL_PIECES = [
 ];
 
 // ============================================================
-// Board State
+// Game State
 // ============================================================
+let currentTurn  = 'cho';   // cho goes first
 let selectedNode = null;
+let validMoves   = [];       // { col, row }[]
 
 function initBoard() {
   for (let col = 0; col < CONFIG.COLS; col++)
@@ -162,11 +147,114 @@ function toPixel(col, row) {
 }
 
 // ============================================================
+// Move Rules
+// ============================================================
+
+/**
+ * 차(車): Moves any distance horizontally or vertically.
+ * Blocked by any piece; can capture the first enemy encountered.
+ */
+function getChaMoveSets(col, row, side) {
+  const moves = [];
+  for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    let nc = col + dc;
+    let nr = row + dr;
+    while (nc >= 0 && nc < CONFIG.COLS && nr >= 0 && nr < CONFIG.ROWS) {
+      const target = nodes[nc][nr].piece;
+      if (target) {
+        if (target.side !== side) moves.push({ col: nc, row: nr }); // capture
+        break; // blocked regardless
+      }
+      moves.push({ col: nc, row: nr });
+      nc += dc;
+      nr += dr;
+    }
+  }
+  return moves;
+}
+
+/**
+ * 궁(King) & 사(Guard): One step along palace lines.
+ *
+ * Palace lines = orthogonal grid lines + the two X diagonals.
+ * Diagonal moves are only valid when both source AND destination
+ * lie on the same diagonal of the palace (main ↘ or anti ↙).
+ *
+ *  Main diagonal (↘):  (col - colMin) === (row - rowMin)
+ *  Anti diagonal (↙):  (col - colMin) + (row - rowMin) === span  (span = 2 for 3×3)
+ */
+function getPalaceMoves(col, row, side) {
+  const palace = PALACES[side];
+  const { colMin, colMax, rowMin, rowMax } = palace;
+  const span = colMax - colMin; // = 2
+
+  const srcMainD = (col - colMin) === (row - rowMin);
+  const srcAntiD = (col - colMin) + (row - rowMin) === span;
+
+  const moves = [];
+
+  // Orthogonal: one step H/V, must stay inside palace
+  for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const nc = col + dc;
+    const nr = row + dr;
+    if (nc >= colMin && nc <= colMax && nr >= rowMin && nr <= rowMax)
+      moves.push({ col: nc, row: nr });
+  }
+
+  // Diagonal: one step, only along an existing palace X line
+  for (const [dc, dr] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+    const nc = col + dc;
+    const nr = row + dr;
+    if (nc < colMin || nc > colMax || nr < rowMin || nr > rowMax) continue;
+
+    const dstMainD = (nc - colMin) === (nr - rowMin);
+    const dstAntiD = (nc - colMin) + (nr - rowMin) === span;
+
+    if ((srcMainD && dstMainD) || (srcAntiD && dstAntiD))
+      moves.push({ col: nc, row: nr });
+  }
+
+  // Remove squares occupied by a friendly piece
+  return moves.filter(m => {
+    const p = nodes[m.col][m.row].piece;
+    return !p || p.side !== side;
+  });
+}
+
+/**
+ * Returns an array of valid destination {col, row} for the given piece.
+ * 마·상·포·졸 rules are deferred to step 4 (return []).
+ */
+function getValidMoves(piece) {
+  const { type, side, col, row } = piece;
+  switch (type) {
+    case 'cha':  return getChaMoveSets(col, row, side);
+    case 'king': return getPalaceMoves(col, row, side);
+    case 'sa':   return getPalaceMoves(col, row, side);
+    default:     return []; // 마, 상, 포, 졸 → step 4
+  }
+}
+
+// ============================================================
+// Move Execution
+// ============================================================
+function executeMove(fromNode, toNode) {
+  const piece      = fromNode.piece;
+  fromNode.piece   = null;
+  toNode.piece     = { ...piece, col: toNode.col, row: toNode.row };
+  selectedNode     = null;
+  validMoves       = [];
+  currentTurn      = currentTurn === 'cho' ? 'han' : 'cho';
+  updateTurnIndicator();
+  hidePieceInfo();
+}
+
+// ============================================================
 // Board Drawing
 // ============================================================
 
 function drawBackground() {
-  const cx = canvas.width  / 2;
+  const cx = canvas.width / 2;
   const cy = canvas.height / 2;
   const r  = Math.hypot(canvas.width, canvas.height) * 0.55;
 
@@ -186,26 +274,19 @@ function drawGrid() {
   for (let row = 0; row < CONFIG.ROWS; row++) {
     const { x: x1, y } = toPixel(0, row);
     const { x: x2 }    = toPixel(CONFIG.COLS - 1, row);
-    ctx.beginPath();
-    ctx.moveTo(x1, y);
-    ctx.lineTo(x2, y);
-    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
   }
 
   for (let col = 0; col < CONFIG.COLS; col++) {
     const { x, y: y1 } = toPixel(col, 0);
     const { y: y2 }    = toPixel(col, CONFIG.ROWS - 1);
-    ctx.beginPath();
-    ctx.moveTo(x, y1);
-    ctx.lineTo(x, y2);
-    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x, y2); ctx.stroke();
   }
 }
 
 function drawBorder() {
   const { x: x1, y: y1 } = toPixel(0, 0);
   const { x: x2, y: y2 } = toPixel(CONFIG.COLS - 1, CONFIG.ROWS - 1);
-
   ctx.strokeStyle = CONFIG.COLORS.border;
   ctx.lineWidth   = 2.5;
   ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
@@ -220,7 +301,6 @@ function drawPalace(palace) {
 
   ctx.strokeStyle = CONFIG.COLORS.line;
   ctx.lineWidth   = 1;
-
   ctx.beginPath(); ctx.moveTo(tl.x, tl.y); ctx.lineTo(br.x, br.y); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(tr.x, tr.y); ctx.lineTo(bl.x, bl.y); ctx.stroke();
 }
@@ -234,24 +314,47 @@ function drawRiver() {
   ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
 
   const fontSize = Math.round(CONFIG.CELL_SIZE * 0.38);
-  ctx.font         = `bold ${fontSize}px serif`;
+  ctx.font = `bold ${fontSize}px serif`;
   ctx.fillStyle    = CONFIG.COLORS.riverText;
   ctx.textBaseline = 'middle';
-
-  ctx.textAlign = 'left';
-  ctx.fillText('초(楚)', x1 + 6, midY);
-
-  ctx.textAlign = 'right';
-  ctx.fillText('한(漢)', x2 - 6, midY);
+  ctx.textAlign    = 'left';  ctx.fillText('초(楚)', x1 + 6, midY);
+  ctx.textAlign    = 'right'; ctx.fillText('한(漢)', x2 - 6, midY);
 }
 
 function drawIntersectionDots() {
   ctx.fillStyle = CONFIG.COLORS.intersectionDot;
-  for (let col = 0; col < CONFIG.COLS; col++) {
+  for (let col = 0; col < CONFIG.COLS; col++)
     for (let row = 0; row < CONFIG.ROWS; row++) {
       const { x, y } = toPixel(col, row);
-      ctx.beginPath();
-      ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+      ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill();
+    }
+}
+
+// ============================================================
+// Valid Move Highlights
+// ============================================================
+
+/**
+ * Drawn AFTER pieces so:
+ *  - green dot  : visible on top of the empty intersection
+ *  - red ring   : forms a glowing halo around the capturable enemy piece
+ */
+function drawValidMoveHints() {
+  for (const { col, row } of validMoves) {
+    const { x, y } = toPixel(col, row);
+    const hasEnemy = !!nodes[col][row].piece;
+
+    ctx.beginPath();
+    if (hasEnemy) {
+      // Capture indicator — ring just outside the piece
+      ctx.arc(x, y, CONFIG.PIECE_RADIUS + 6, 0, Math.PI * 2);
+      ctx.strokeStyle = CONFIG.COLORS.captureHint;
+      ctx.lineWidth   = 3;
+      ctx.stroke();
+    } else {
+      // Move indicator — small filled dot
+      ctx.arc(x, y, 8, 0, Math.PI * 2);
+      ctx.fillStyle = CONFIG.COLORS.moveHint;
       ctx.fill();
     }
   }
@@ -270,7 +373,7 @@ function drawPiece(piece, isSelected) {
   ctx.save();
   ctx.translate(x, y);
 
-  // Selection ring — drawn behind the piece
+  // Selection ring (behind piece)
   if (isSelected) {
     ctx.beginPath();
     ctx.arc(0, 0, r + 6, 0, Math.PI * 2);
@@ -290,21 +393,15 @@ function drawPiece(piece, isSelected) {
   ctx.fillStyle = side.fillColor;
   ctx.fill();
 
-  ctx.shadowColor   = 'transparent';
-  ctx.shadowBlur    = 0;
-  ctx.shadowOffsetY = 0;
+  ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
 
   // Outer border ring
-  ctx.strokeStyle = side.darkColor;
-  ctx.lineWidth   = 2.5;
-  ctx.stroke();
+  ctx.strokeStyle = side.darkColor; ctx.lineWidth = 2.5; ctx.stroke();
 
   // Inner decorative ring
   ctx.beginPath();
   ctx.arc(0, 0, r - 5, 0, Math.PI * 2);
-  ctx.strokeStyle = side.color;
-  ctx.lineWidth   = 1.2;
-  ctx.stroke();
+  ctx.strokeStyle = side.color; ctx.lineWidth = 1.2; ctx.stroke();
 
   // Chinese character
   const fontSize = Math.round(r * 1.05);
@@ -318,17 +415,13 @@ function drawPiece(piece, isSelected) {
 }
 
 function drawPieces() {
-  for (let col = 0; col < CONFIG.COLS; col++) {
+  for (let col = 0; col < CONFIG.COLS; col++)
     for (let row = 0; row < CONFIG.ROWS; row++) {
       const { piece } = nodes[col][row];
       if (!piece) continue;
-      const isSelected =
-        selectedNode !== null &&
-        selectedNode.col === col &&
-        selectedNode.row === row;
+      const isSelected = selectedNode?.col === col && selectedNode?.row === row;
       drawPiece(piece, isSelected);
     }
-  }
 }
 
 // ============================================================
@@ -345,11 +438,21 @@ function render() {
   drawRiver();
   drawIntersectionDots();
   drawPieces();
+  drawValidMoveHints(); // drawn after pieces so hints overlay correctly
 }
 
 // ============================================================
-// Click Interaction
+// Turn & Info UI
 // ============================================================
+
+function updateTurnIndicator() {
+  const dot  = document.getElementById('turnDot');
+  const text = document.getElementById('turnText');
+  const side = SIDES[currentTurn];
+  dot.style.background = side.color;
+  text.textContent     = `${side.label} 차례`;
+  text.style.color     = side.color;
+}
 
 function showPieceInfo(text, side) {
   const el = document.getElementById('pieceInfo');
@@ -362,6 +465,10 @@ function hidePieceInfo() {
   document.getElementById('pieceInfo').classList.remove('visible');
 }
 
+// ============================================================
+// Click Interaction
+// ============================================================
+
 canvas.addEventListener('click', (e) => {
   const rect   = canvas.getBoundingClientRect();
   const scaleX = canvas.width  / rect.width;
@@ -372,30 +479,63 @@ canvas.addEventListener('click', (e) => {
   const col = Math.round((px - CONFIG.PADDING) / CONFIG.CELL_SIZE);
   const row = Math.round((py - CONFIG.PADDING) / CONFIG.CELL_SIZE);
 
+  // Out of board
   if (col < 0 || col >= CONFIG.COLS || row < 0 || row >= CONFIG.ROWS) {
-    selectedNode = null;
-    hidePieceInfo();
-    render();
-    return;
+    selectedNode = null; validMoves = []; hidePieceInfo(); render(); return;
   }
 
-  const node = nodes[col][row];
-  if (node.piece) {
+  const node  = nodes[col][row];
+  const piece = node.piece;
+
+  // ── A piece is already selected ─────────────────────────────
+  if (selectedNode) {
+    const isValidDest = validMoves.some(m => m.col === col && m.row === row);
+
+    if (isValidDest) {
+      // Execute the move (also captures if enemy is there)
+      executeMove(selectedNode, node);
+      render();
+      return;
+    }
+
+    // Re-select another piece of the current player
+    if (piece && piece.side === currentTurn) {
+      selectedNode = node;
+      validMoves   = getValidMoves(piece);
+      const info = buildInfoText(piece);
+      console.log('[Janggi]', info);
+      showPieceInfo(info, piece.side);
+      render();
+      return;
+    }
+
+    // Clicked on empty / unselectable square → deselect
+    selectedNode = null; validMoves = []; hidePieceInfo(); render(); return;
+  }
+
+  // ── Nothing selected yet ────────────────────────────────────
+  if (piece && piece.side === currentTurn) {
     selectedNode = node;
-    const { side, type } = node.piece;
-    const info = `${SIDES[side].label}의 ${PIECE_TYPES[type][side].label}  —  위치 (${col}, ${row})`;
+    validMoves   = getValidMoves(piece);
+    const info = buildInfoText(piece);
     console.log('[Janggi]', info);
-    showPieceInfo(info, side);
+    showPieceInfo(info, piece.side);
   } else {
-    selectedNode = null;
-    hidePieceInfo();
+    // Clicked on enemy piece or empty square without selection
+    selectedNode = null; validMoves = []; hidePieceInfo();
   }
 
   render();
 });
 
+function buildInfoText(piece) {
+  const { side, type, col, row } = piece;
+  return `${SIDES[side].label}의 ${PIECE_TYPES[type][side].label}  —  위치 (${col}, ${row})`;
+}
+
 // ============================================================
 // Init
 // ============================================================
 initBoard();
+updateTurnIndicator();
 render();
