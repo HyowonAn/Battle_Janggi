@@ -2,11 +2,11 @@
 // Board Configuration
 // ============================================================
 const CONFIG = {
-  COLS: 9,          // columns: 0 (left) ~ 8 (right)
-  ROWS: 10,         // rows:    0 (top / Cho side) ~ 9 (bottom / Han side)
-  CELL_SIZE: 64,    // pixels between adjacent intersections
-  PADDING: 52,      // canvas padding around the grid
-  PIECE_RADIUS: 24, // piece circle radius in pixels
+  COLS: 9,
+  ROWS: 10,
+  CELL_SIZE: 64,
+  PADDING: 52,
+  PIECE_RADIUS: 24,
 
   COLORS: {
     boardGradientInner: '#EDD07A',
@@ -17,24 +17,19 @@ const CONFIG = {
     riverFill:          'rgba(110, 170, 220, 0.07)',
     riverText:          'rgba(70, 38, 10, 0.50)',
     selectedRing:       'rgba(255, 210, 0, 0.92)',
-    moveHint:           'rgba(80, 200, 80, 0.72)',   // green dot on empty square
-    captureHint:        'rgba(255, 80, 30, 0.80)',   // red ring on capturable enemy
+    moveHint:           'rgba(80, 200, 80, 0.72)',
+    captureHint:        'rgba(255, 80, 30, 0.80)',
   },
 };
 
 // ============================================================
-// Side Definitions
+// Side & Piece Type Definitions
 // ============================================================
-// cho (초/楚): top side, rows 0-4  — displayed in blue
-// han (한/漢): bottom side, rows 5-9 — displayed in red
 const SIDES = {
   cho: { label: '초나라', color: '#1A5FA8', darkColor: '#0D3B6E', fillColor: '#EEF4FF' },
   han: { label: '한나라', color: '#C41230', darkColor: '#8B0019', fillColor: '#FFF2F2' },
 };
 
-// ============================================================
-// Piece Type Definitions
-// ============================================================
 const PIECE_TYPES = {
   king:    { cho: { char: '楚', label: '왕(楚)' }, han: { char: '漢', label: '왕(漢)' } },
   cha:     { cho: { char: '車', label: '차(車)' }, han: { char: '車', label: '차(車)' } },
@@ -48,28 +43,20 @@ const PIECE_TYPES = {
 // ============================================================
 // Palace Definitions
 // ============================================================
-// cho palace: top-center  (rows 0-2, cols 3-5)
-// han palace: bottom-center (rows 7-9, cols 3-5)
 const PALACES = {
   cho: { colMin: 3, colMax: 5, rowMin: 0, rowMax: 2 },
   han: { colMin: 3, colMax: 5, rowMin: 7, rowMax: 9 },
 };
 
 // ============================================================
-// Coordinate System  —  nodes[col][row]
+// Coordinate System — nodes[col][row]
 // ============================================================
-// 9 × 10 = 90 intersection nodes.
-// Each node: { col, row, piece }  where piece is null or a piece object.
 const nodes = Array.from({ length: CONFIG.COLS }, (_, col) =>
-  Array.from({ length: CONFIG.ROWS }, (_, row) => ({
-    col,
-    row,
-    piece: null,
-  }))
+  Array.from({ length: CONFIG.ROWS }, (_, row) => ({ col, row, piece: null }))
 );
 
 // ============================================================
-// Initial Piece Placement  (표준형 / Standard Layout)
+// Initial Piece Placement (표준형)
 // ============================================================
 const INITIAL_PIECES = [
   // ── Cho side (top, rows 0-3) ──────────────────────────────
@@ -81,7 +68,7 @@ const INITIAL_PIECES = [
   { type: 'sang',    side: 'cho', col: 6, row: 0 },
   { type: 'ma',      side: 'cho', col: 7, row: 0 },
   { type: 'cha',     side: 'cho', col: 8, row: 0 },
-  { type: 'king',    side: 'cho', col: 4, row: 1 },  // palace center
+  { type: 'king',    side: 'cho', col: 4, row: 1 },
   { type: 'po',      side: 'cho', col: 1, row: 2 },
   { type: 'po',      side: 'cho', col: 7, row: 2 },
   { type: 'soldier', side: 'cho', col: 0, row: 3 },
@@ -89,7 +76,6 @@ const INITIAL_PIECES = [
   { type: 'soldier', side: 'cho', col: 4, row: 3 },
   { type: 'soldier', side: 'cho', col: 6, row: 3 },
   { type: 'soldier', side: 'cho', col: 8, row: 3 },
-
   // ── Han side (bottom, rows 6-9) ───────────────────────────
   { type: 'soldier', side: 'han', col: 0, row: 6 },
   { type: 'soldier', side: 'han', col: 2, row: 6 },
@@ -98,7 +84,7 @@ const INITIAL_PIECES = [
   { type: 'soldier', side: 'han', col: 8, row: 6 },
   { type: 'po',      side: 'han', col: 1, row: 7 },
   { type: 'po',      side: 'han', col: 7, row: 7 },
-  { type: 'king',    side: 'han', col: 4, row: 8 },  // palace center
+  { type: 'king',    side: 'han', col: 4, row: 8 },
   { type: 'cha',     side: 'han', col: 0, row: 9 },
   { type: 'ma',      side: 'han', col: 1, row: 9 },
   { type: 'sang',    side: 'han', col: 2, row: 9 },
@@ -112,18 +98,15 @@ const INITIAL_PIECES = [
 // ============================================================
 // Game State
 // ============================================================
-let currentTurn  = 'cho';   // cho goes first
+let currentTurn  = 'cho';
 let selectedNode = null;
-let validMoves   = [];       // { col, row }[]
+let validMoves   = [];
 
 function initBoard() {
-  for (let col = 0; col < CONFIG.COLS; col++)
-    for (let row = 0; row < CONFIG.ROWS; row++)
-      nodes[col][row].piece = null;
-
-  INITIAL_PIECES.forEach(p => {
-    nodes[p.col][p.row].piece = { ...p };
-  });
+  for (let c = 0; c < CONFIG.COLS; c++)
+    for (let r = 0; r < CONFIG.ROWS; r++)
+      nodes[c][r].piece = null;
+  INITIAL_PIECES.forEach(p => { nodes[p.col][p.row].piece = { ...p }; });
 }
 
 // ============================================================
@@ -132,13 +115,9 @@ function initBoard() {
 const canvas = document.getElementById('janggiBoard');
 const ctx    = canvas.getContext('2d');
 
-const gridW = (CONFIG.COLS - 1) * CONFIG.CELL_SIZE; // 512 px
-const gridH = (CONFIG.ROWS - 1) * CONFIG.CELL_SIZE; // 576 px
+canvas.width  = (CONFIG.COLS - 1) * CONFIG.CELL_SIZE + CONFIG.PADDING * 2;
+canvas.height = (CONFIG.ROWS - 1) * CONFIG.CELL_SIZE + CONFIG.PADDING * 2;
 
-canvas.width  = gridW + CONFIG.PADDING * 2; // 616 px
-canvas.height = gridH + CONFIG.PADDING * 2; // 680 px
-
-/** Grid coordinate → canvas pixel position */
 function toPixel(col, row) {
   return {
     x: CONFIG.PADDING + col * CONFIG.CELL_SIZE,
@@ -146,92 +125,260 @@ function toPixel(col, row) {
   };
 }
 
+function inBounds(col, row) {
+  return col >= 0 && col < CONFIG.COLS && row >= 0 && row < CONFIG.ROWS;
+}
+
 // ============================================================
-// Move Rules
+// Move Rules — shared palace helper
 // ============================================================
 
 /**
- * 차(車): Moves any distance horizontally or vertically.
- * Blocked by any piece; can capture the first enemy encountered.
+ * Computes all squares reachable in one step along palace lines
+ * (orthogonal + X-diagonal) within the given palace object.
+ * Does NOT filter friendly pieces — callers must do that.
+ *
+ * Main diagonal (↘):  (col − colMin) === (row − rowMin)
+ * Anti diagonal (↙):  (col − colMin) + (row − rowMin) === span  (span = 2)
+ */
+function computePalaceMoves(col, row, palace) {
+  const { colMin, colMax, rowMin, rowMax } = palace;
+  const span     = colMax - colMin; // always 2
+  const srcMainD = (col - colMin) === (row - rowMin);
+  const srcAntiD = (col - colMin) + (row - rowMin) === span;
+  const moves    = [];
+
+  for (const [dc, dr] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+    const nc = col + dc, nr = row + dr;
+    if (nc >= colMin && nc <= colMax && nr >= rowMin && nr <= rowMax)
+      moves.push({ col: nc, row: nr });
+  }
+
+  for (const [dc, dr] of [[1,1],[-1,1],[1,-1],[-1,-1]]) {
+    const nc = col + dc, nr = row + dr;
+    if (nc < colMin || nc > colMax || nr < rowMin || nr > rowMax) continue;
+    const dstMainD = (nc - colMin) === (nr - rowMin);
+    const dstAntiD = (nc - colMin) + (nr - rowMin) === span;
+    if ((srcMainD && dstMainD) || (srcAntiD && dstAntiD))
+      moves.push({ col: nc, row: nr });
+  }
+
+  return moves;
+}
+
+// ============================================================
+// Move Rules — 차(車)
+// ============================================================
+/**
+ * Slides any distance H/V. Blocked by any piece.
+ * Captures the first enemy piece encountered.
  */
 function getChaMoveSets(col, row, side) {
   const moves = [];
-  for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-    let nc = col + dc;
-    let nr = row + dr;
-    while (nc >= 0 && nc < CONFIG.COLS && nr >= 0 && nr < CONFIG.ROWS) {
-      const target = nodes[nc][nr].piece;
-      if (target) {
-        if (target.side !== side) moves.push({ col: nc, row: nr }); // capture
-        break; // blocked regardless
-      }
+  for (const [dc, dr] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+    let nc = col + dc, nr = row + dr;
+    while (inBounds(nc, nr)) {
+      const t = nodes[nc][nr].piece;
+      if (t) { if (t.side !== side) moves.push({ col: nc, row: nr }); break; }
       moves.push({ col: nc, row: nr });
-      nc += dc;
-      nr += dr;
+      nc += dc; nr += dr;
     }
   }
   return moves;
 }
 
+// ============================================================
+// Move Rules — 궁(王) / 사(士)
+// ============================================================
 /**
- * 궁(King) & 사(Guard): One step along palace lines.
- *
- * Palace lines = orthogonal grid lines + the two X diagonals.
- * Diagonal moves are only valid when both source AND destination
- * lie on the same diagonal of the palace (main ↘ or anti ↙).
- *
- *  Main diagonal (↘):  (col - colMin) === (row - rowMin)
- *  Anti diagonal (↙):  (col - colMin) + (row - rowMin) === span  (span = 2 for 3×3)
+ * One step along the player's own palace lines.
+ * Friendly pieces excluded.
  */
 function getPalaceMoves(col, row, side) {
-  const palace = PALACES[side];
-  const { colMin, colMax, rowMin, rowMax } = palace;
-  const span = colMax - colMin; // = 2
-
-  const srcMainD = (col - colMin) === (row - rowMin);
-  const srcAntiD = (col - colMin) + (row - rowMin) === span;
-
-  const moves = [];
-
-  // Orthogonal: one step H/V, must stay inside palace
-  for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-    const nc = col + dc;
-    const nr = row + dr;
-    if (nc >= colMin && nc <= colMax && nr >= rowMin && nr <= rowMax)
-      moves.push({ col: nc, row: nr });
-  }
-
-  // Diagonal: one step, only along an existing palace X line
-  for (const [dc, dr] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
-    const nc = col + dc;
-    const nr = row + dr;
-    if (nc < colMin || nc > colMax || nr < rowMin || nr > rowMax) continue;
-
-    const dstMainD = (nc - colMin) === (nr - rowMin);
-    const dstAntiD = (nc - colMin) + (nr - rowMin) === span;
-
-    if ((srcMainD && dstMainD) || (srcAntiD && dstAntiD))
-      moves.push({ col: nc, row: nr });
-  }
-
-  // Remove squares occupied by a friendly piece
-  return moves.filter(m => {
+  return computePalaceMoves(col, row, PALACES[side]).filter(m => {
     const p = nodes[m.col][m.row].piece;
     return !p || p.side !== side;
   });
 }
 
+// ============================================================
+// Move Rules — 마(馬)
+// ============================================================
 /**
- * Returns an array of valid destination {col, row} for the given piece.
- * 마·상·포·졸 rules are deferred to step 4 (return []).
+ * 1 orthogonal step (stem) then 1 diagonal step.
+ * 멱(blocking): if the stem square is occupied, that direction is blocked.
+ *
+ *  Stem →  destinations
+ *  up      (col±1, row−2)
+ *  down    (col±1, row+2)
+ *  right   (col+2, row±1)
+ *  left    (col−2, row±1)
  */
+const MA_MOVES = [
+  { block: [ 0,-1], dest: [ 1,-2] },
+  { block: [ 0,-1], dest: [-1,-2] },
+  { block: [ 0, 1], dest: [ 1, 2] },
+  { block: [ 0, 1], dest: [-1, 2] },
+  { block: [ 1, 0], dest: [ 2,-1] },
+  { block: [ 1, 0], dest: [ 2, 1] },
+  { block: [-1, 0], dest: [-2,-1] },
+  { block: [-1, 0], dest: [-2, 1] },
+];
+
+function getMaMoveSets(col, row, side) {
+  const moves = [];
+  for (const { block: [bdc, bdr], dest: [ddc, ddr] } of MA_MOVES) {
+    const bc = col + bdc, br = row + bdr;
+    if (!inBounds(bc, br) || nodes[bc][br].piece) continue; // 멱: blocked
+    const nc = col + ddc, nr = row + ddr;
+    if (!inBounds(nc, nr)) continue;
+    const t = nodes[nc][nr].piece;
+    if (!t || t.side !== side) moves.push({ col: nc, row: nr });
+  }
+  return moves;
+}
+
+// ============================================================
+// Move Rules — 상(象)
+// ============================================================
+/**
+ * 1 orthogonal step (stem) then 2 diagonal steps in the same lateral direction.
+ * Total displacement: (±2, ∓3) or (±3, ∓2).
+ * 멱: blocked if the stem square OR the first diagonal square is occupied.
+ *
+ *  path[0] = stem intermediate
+ *  path[1] = first diagonal intermediate  (blocking check)
+ *  path[2] = destination
+ */
+const SANG_MOVES = [
+  { path: [[ 0,-1], [ 1,-2], [ 2,-3]] },
+  { path: [[ 0,-1], [-1,-2], [-2,-3]] },
+  { path: [[ 0, 1], [ 1, 2], [ 2, 3]] },
+  { path: [[ 0, 1], [-1, 2], [-2, 3]] },
+  { path: [[ 1, 0], [ 2,-1], [ 3,-2]] },
+  { path: [[ 1, 0], [ 2, 1], [ 3, 2]] },
+  { path: [[-1, 0], [-2,-1], [-3,-2]] },
+  { path: [[-1, 0], [-2, 1], [-3, 2]] },
+];
+
+function getSangMoveSets(col, row, side) {
+  const moves = [];
+  for (const { path } of SANG_MOVES) {
+    const i1c = col + path[0][0], i1r = row + path[0][1];
+    if (!inBounds(i1c, i1r) || nodes[i1c][i1r].piece) continue; // stem blocked
+
+    const i2c = col + path[1][0], i2r = row + path[1][1];
+    if (!inBounds(i2c, i2r) || nodes[i2c][i2r].piece) continue; // diag-1 blocked
+
+    const nc = col + path[2][0], nr = row + path[2][1];
+    if (!inBounds(nc, nr)) continue;
+    const t = nodes[nc][nr].piece;
+    if (!t || t.side !== side) moves.push({ col: nc, row: nr });
+  }
+  return moves;
+}
+
+// ============================================================
+// Move Rules — 포(包/砲)
+// ============================================================
+/**
+ * Must jump over exactly one "bridge" piece to move or capture.
+ *
+ * Rules:
+ *  - 포 CANNOT serve as a bridge (scan stops if a 포 is hit before bridge)
+ *  - 포 CANNOT capture another 포 (even after a valid bridge)
+ *  - After the bridge, the first empty squares are valid moves;
+ *    the first non-포 enemy is a valid capture; any piece stops scanning.
+ */
+function getPoMoveSets(col, row, side) {
+  const moves = [];
+  for (const [dc, dr] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+    let nc = col + dc, nr = row + dr;
+    let bridgeFound = false;
+
+    while (inBounds(nc, nr)) {
+      const t = nodes[nc][nr].piece;
+
+      if (!bridgeFound) {
+        if (!t) { nc += dc; nr += dr; continue; }       // empty before bridge
+        if (t.type === 'po') break;                       // 포는 다리 불가
+        bridgeFound = true;                               // non-포 piece = bridge
+      } else {
+        if (!t) {
+          moves.push({ col: nc, row: nr });               // empty after bridge
+        } else {
+          if (t.side !== side && t.type !== 'po')
+            moves.push({ col: nc, row: nr });             // capture non-포 enemy
+          break;                                          // any piece stops scan
+        }
+      }
+      nc += dc; nr += dr;
+    }
+  }
+  return moves;
+}
+
+// ============================================================
+// Move Rules — 졸(卒) / 병(兵)
+// ============================================================
+/**
+ * Forward 1 step + lateral 1 step. Never backward.
+ * "Forward" = toward enemy territory:
+ *   cho 졸 → row increases (+1)
+ *   han 병 → row decreases (−1)
+ *
+ * Inside ANY palace: also gains diagonal-forward moves along the palace X lines.
+ */
+function getSoldierMoves(col, row, side) {
+  const fwd = side === 'cho' ? 1 : -1;
+  const seen = new Set();
+  const moves = [];
+
+  const tryAdd = (nc, nr) => {
+    const key = `${nc},${nr}`;
+    if (seen.has(key) || !inBounds(nc, nr)) return;
+    seen.add(key);
+    const t = nodes[nc][nr].piece;
+    if (!t || t.side !== side) moves.push({ col: nc, row: nr });
+  };
+
+  // Always available: forward + lateral
+  tryAdd(col,     row + fwd);
+  tryAdd(col + 1, row);
+  tryAdd(col - 1, row);
+
+  // Inside a palace: add diagonal-forward moves along palace X lines
+  const palace = Object.values(PALACES).find(p =>
+    col >= p.colMin && col <= p.colMax && row >= p.rowMin && row <= p.rowMax
+  );
+  if (palace) {
+    for (const m of computePalaceMoves(col, row, palace)) {
+      const dc = m.col - col, dr = m.row - row;
+      // Only diagonal moves (|dc|=1, |dr|=1) that go forward
+      if (Math.abs(dc) === 1 && Math.abs(dr) === 1 &&
+          ((side === 'cho' && dr > 0) || (side === 'han' && dr < 0))) {
+        tryAdd(m.col, m.row);
+      }
+    }
+  }
+
+  return moves;
+}
+
+// ============================================================
+// Move Rules — dispatcher
+// ============================================================
 function getValidMoves(piece) {
   const { type, side, col, row } = piece;
   switch (type) {
-    case 'cha':  return getChaMoveSets(col, row, side);
-    case 'king': return getPalaceMoves(col, row, side);
-    case 'sa':   return getPalaceMoves(col, row, side);
-    default:     return []; // 마, 상, 포, 졸 → step 4
+    case 'cha':     return getChaMoveSets(col, row, side);
+    case 'king':    return getPalaceMoves(col, row, side);
+    case 'sa':      return getPalaceMoves(col, row, side);
+    case 'ma':      return getMaMoveSets(col, row, side);
+    case 'sang':    return getSangMoveSets(col, row, side);
+    case 'po':      return getPoMoveSets(col, row, side);
+    case 'soldier': return getSoldierMoves(col, row, side);
+    default:        return [];
   }
 }
 
@@ -239,12 +386,13 @@ function getValidMoves(piece) {
 // Move Execution
 // ============================================================
 function executeMove(fromNode, toNode) {
-  const piece      = fromNode.piece;
-  fromNode.piece   = null;
-  toNode.piece     = { ...piece, col: toNode.col, row: toNode.row };
-  selectedNode     = null;
-  validMoves       = [];
-  currentTurn      = currentTurn === 'cho' ? 'han' : 'cho';
+  const piece    = fromNode.piece;
+  fromNode.piece = null;
+  // toNode.piece is overwritten — enemy piece is captured (removed) automatically
+  toNode.piece   = { ...piece, col: toNode.col, row: toNode.row };
+  selectedNode   = null;
+  validMoves     = [];
+  currentTurn    = currentTurn === 'cho' ? 'han' : 'cho';
   updateTurnIndicator();
   hidePieceInfo();
 }
@@ -254,29 +402,24 @@ function executeMove(fromNode, toNode) {
 // ============================================================
 
 function drawBackground() {
-  const cx = canvas.width / 2;
-  const cy = canvas.height / 2;
+  const cx = canvas.width / 2, cy = canvas.height / 2;
   const r  = Math.hypot(canvas.width, canvas.height) * 0.55;
-
-  const grad = ctx.createRadialGradient(cx, cy * 0.7, 0, cx, cy, r);
-  grad.addColorStop(0,   CONFIG.COLORS.boardGradientInner);
-  grad.addColorStop(0.8, CONFIG.COLORS.boardGradientOuter);
-  grad.addColorStop(1,   '#7A5618');
-
-  ctx.fillStyle = grad;
+  const g  = ctx.createRadialGradient(cx, cy * 0.7, 0, cx, cy, r);
+  g.addColorStop(0,   CONFIG.COLORS.boardGradientInner);
+  g.addColorStop(0.8, CONFIG.COLORS.boardGradientOuter);
+  g.addColorStop(1,   '#7A5618');
+  ctx.fillStyle = g;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 }
 
 function drawGrid() {
   ctx.strokeStyle = CONFIG.COLORS.line;
   ctx.lineWidth   = 1;
-
   for (let row = 0; row < CONFIG.ROWS; row++) {
     const { x: x1, y } = toPixel(0, row);
     const { x: x2 }    = toPixel(CONFIG.COLS - 1, row);
     ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
   }
-
   for (let col = 0; col < CONFIG.COLS; col++) {
     const { x, y: y1 } = toPixel(col, 0);
     const { y: y2 }    = toPixel(col, CONFIG.ROWS - 1);
@@ -294,13 +437,9 @@ function drawBorder() {
 
 function drawPalace(palace) {
   const { colMin, colMax, rowMin, rowMax } = palace;
-  const tl = toPixel(colMin, rowMin);
-  const tr = toPixel(colMax, rowMin);
-  const bl = toPixel(colMin, rowMax);
-  const br = toPixel(colMax, rowMax);
-
-  ctx.strokeStyle = CONFIG.COLORS.line;
-  ctx.lineWidth   = 1;
+  const tl = toPixel(colMin, rowMin), tr = toPixel(colMax, rowMin);
+  const bl = toPixel(colMin, rowMax), br = toPixel(colMax, rowMax);
+  ctx.strokeStyle = CONFIG.COLORS.line; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(tl.x, tl.y); ctx.lineTo(br.x, br.y); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(tr.x, tr.y); ctx.lineTo(bl.x, bl.y); ctx.stroke();
 }
@@ -309,16 +448,13 @@ function drawRiver() {
   const { x: x1, y: y1 } = toPixel(0, 4);
   const { x: x2, y: y2 } = toPixel(CONFIG.COLS - 1, 5);
   const midY = (y1 + y2) / 2;
-
   ctx.fillStyle = CONFIG.COLORS.riverFill;
   ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
-
-  const fontSize = Math.round(CONFIG.CELL_SIZE * 0.38);
-  ctx.font = `bold ${fontSize}px serif`;
-  ctx.fillStyle    = CONFIG.COLORS.riverText;
+  const fs = Math.round(CONFIG.CELL_SIZE * 0.38);
+  ctx.font = `bold ${fs}px serif`; ctx.fillStyle = CONFIG.COLORS.riverText;
   ctx.textBaseline = 'middle';
-  ctx.textAlign    = 'left';  ctx.fillText('초(楚)', x1 + 6, midY);
-  ctx.textAlign    = 'right'; ctx.fillText('한(漢)', x2 - 6, midY);
+  ctx.textAlign = 'left';  ctx.fillText('초(楚)', x1 + 6, midY);
+  ctx.textAlign = 'right'; ctx.fillText('한(漢)', x2 - 6, midY);
 }
 
 function drawIntersectionDots() {
@@ -333,20 +469,12 @@ function drawIntersectionDots() {
 // ============================================================
 // Valid Move Highlights
 // ============================================================
-
-/**
- * Drawn AFTER pieces so:
- *  - green dot  : visible on top of the empty intersection
- *  - red ring   : forms a glowing halo around the capturable enemy piece
- */
 function drawValidMoveHints() {
   for (const { col, row } of validMoves) {
     const { x, y } = toPixel(col, row);
-    const hasEnemy = !!nodes[col][row].piece;
-
     ctx.beginPath();
-    if (hasEnemy) {
-      // Capture indicator — ring just outside the piece
+    if (nodes[col][row].piece) {
+      // Capture indicator — glowing ring around the enemy piece
       ctx.arc(x, y, CONFIG.PIECE_RADIUS + 6, 0, Math.PI * 2);
       ctx.strokeStyle = CONFIG.COLORS.captureHint;
       ctx.lineWidth   = 3;
@@ -363,7 +491,6 @@ function drawValidMoveHints() {
 // ============================================================
 // Piece Drawing
 // ============================================================
-
 function drawPiece(piece, isSelected) {
   const { x, y } = toPixel(piece.col, piece.row);
   const r    = CONFIG.PIECE_RADIUS;
@@ -373,44 +500,23 @@ function drawPiece(piece, isSelected) {
   ctx.save();
   ctx.translate(x, y);
 
-  // Selection ring (behind piece)
   if (isSelected) {
-    ctx.beginPath();
-    ctx.arc(0, 0, r + 6, 0, Math.PI * 2);
-    ctx.strokeStyle = CONFIG.COLORS.selectedRing;
-    ctx.lineWidth   = 3.5;
-    ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, r + 6, 0, Math.PI * 2);
+    ctx.strokeStyle = CONFIG.COLORS.selectedRing; ctx.lineWidth = 3.5; ctx.stroke();
   }
 
-  // Drop shadow
-  ctx.shadowColor    = 'rgba(0, 0, 0, 0.40)';
-  ctx.shadowBlur     = 6;
-  ctx.shadowOffsetY  = 2.5;
-
-  // Piece fill
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = side.fillColor;
-  ctx.fill();
-
+  ctx.shadowColor = 'rgba(0,0,0,0.40)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2.5;
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = side.fillColor; ctx.fill();
   ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
 
-  // Outer border ring
   ctx.strokeStyle = side.darkColor; ctx.lineWidth = 2.5; ctx.stroke();
-
-  // Inner decorative ring
-  ctx.beginPath();
-  ctx.arc(0, 0, r - 5, 0, Math.PI * 2);
+  ctx.beginPath(); ctx.arc(0, 0, r - 5, 0, Math.PI * 2);
   ctx.strokeStyle = side.color; ctx.lineWidth = 1.2; ctx.stroke();
 
-  // Chinese character
-  const fontSize = Math.round(r * 1.05);
-  ctx.font         = `bold ${fontSize}px serif`;
-  ctx.fillStyle    = side.color;
-  ctx.textAlign    = 'center';
-  ctx.textBaseline = 'middle';
+  ctx.font = `bold ${Math.round(r * 1.05)}px serif`;
+  ctx.fillStyle = side.color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(char, 0, 1);
-
   ctx.restore();
 }
 
@@ -419,8 +525,7 @@ function drawPieces() {
     for (let row = 0; row < CONFIG.ROWS; row++) {
       const { piece } = nodes[col][row];
       if (!piece) continue;
-      const isSelected = selectedNode?.col === col && selectedNode?.row === row;
-      drawPiece(piece, isSelected);
+      drawPiece(piece, selectedNode?.col === col && selectedNode?.row === row);
     }
 }
 
@@ -429,7 +534,6 @@ function drawPieces() {
 // ============================================================
 function render() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-
   drawBackground();
   drawGrid();
   drawBorder();
@@ -438,100 +542,73 @@ function render() {
   drawRiver();
   drawIntersectionDots();
   drawPieces();
-  drawValidMoveHints(); // drawn after pieces so hints overlay correctly
+  drawValidMoveHints(); // after pieces so rings overlay correctly
 }
 
 // ============================================================
 // Turn & Info UI
 // ============================================================
-
 function updateTurnIndicator() {
-  const dot  = document.getElementById('turnDot');
-  const text = document.getElementById('turnText');
   const side = SIDES[currentTurn];
-  dot.style.background = side.color;
-  text.textContent     = `${side.label} 차례`;
-  text.style.color     = side.color;
+  document.getElementById('turnDot').style.background = side.color;
+  const txt = document.getElementById('turnText');
+  txt.textContent = `${side.label} 차례`;
+  txt.style.color = side.color;
 }
 
 function showPieceInfo(text, side) {
   const el = document.getElementById('pieceInfo');
-  el.textContent  = text;
-  el.dataset.side = side;
-  el.classList.add('visible');
+  el.textContent = text; el.dataset.side = side; el.classList.add('visible');
 }
 
 function hidePieceInfo() {
   document.getElementById('pieceInfo').classList.remove('visible');
 }
 
+function buildInfoText(piece) {
+  const { side, type, col, row } = piece;
+  return `${SIDES[side].label}의 ${PIECE_TYPES[type][side].label}  —  위치 (${col}, ${row})`;
+}
+
 // ============================================================
 // Click Interaction
 // ============================================================
-
 canvas.addEventListener('click', (e) => {
   const rect   = canvas.getBoundingClientRect();
   const scaleX = canvas.width  / rect.width;
   const scaleY = canvas.height / rect.height;
-  const px = (e.clientX - rect.left) * scaleX;
-  const py = (e.clientY - rect.top)  * scaleY;
+  const col = Math.round(((e.clientX - rect.left) * scaleX - CONFIG.PADDING) / CONFIG.CELL_SIZE);
+  const row = Math.round(((e.clientY - rect.top)  * scaleY - CONFIG.PADDING) / CONFIG.CELL_SIZE);
 
-  const col = Math.round((px - CONFIG.PADDING) / CONFIG.CELL_SIZE);
-  const row = Math.round((py - CONFIG.PADDING) / CONFIG.CELL_SIZE);
-
-  // Out of board
-  if (col < 0 || col >= CONFIG.COLS || row < 0 || row >= CONFIG.ROWS) {
+  if (!inBounds(col, row)) {
     selectedNode = null; validMoves = []; hidePieceInfo(); render(); return;
   }
 
   const node  = nodes[col][row];
   const piece = node.piece;
 
-  // ── A piece is already selected ─────────────────────────────
   if (selectedNode) {
-    const isValidDest = validMoves.some(m => m.col === col && m.row === row);
-
-    if (isValidDest) {
-      // Execute the move (also captures if enemy is there)
-      executeMove(selectedNode, node);
-      render();
-      return;
+    if (validMoves.some(m => m.col === col && m.row === row)) {
+      executeMove(selectedNode, node); render(); return;
     }
-
-    // Re-select another piece of the current player
     if (piece && piece.side === currentTurn) {
-      selectedNode = node;
-      validMoves   = getValidMoves(piece);
-      const info = buildInfoText(piece);
-      console.log('[Janggi]', info);
-      showPieceInfo(info, piece.side);
-      render();
-      return;
+      selectedNode = node; validMoves = getValidMoves(piece);
+      showPieceInfo(buildInfoText(piece), piece.side);
+      render(); return;
     }
-
-    // Clicked on empty / unselectable square → deselect
     selectedNode = null; validMoves = []; hidePieceInfo(); render(); return;
   }
 
-  // ── Nothing selected yet ────────────────────────────────────
   if (piece && piece.side === currentTurn) {
-    selectedNode = node;
-    validMoves   = getValidMoves(piece);
+    selectedNode = node; validMoves = getValidMoves(piece);
     const info = buildInfoText(piece);
     console.log('[Janggi]', info);
     showPieceInfo(info, piece.side);
   } else {
-    // Clicked on enemy piece or empty square without selection
     selectedNode = null; validMoves = []; hidePieceInfo();
   }
-
   render();
 });
-
-function buildInfoText(piece) {
-  const { side, type, col, row } = piece;
-  return `${SIDES[side].label}의 ${PIECE_TYPES[type][side].label}  —  위치 (${col}, ${row})`;
-}
 
 // ============================================================
 // Init
