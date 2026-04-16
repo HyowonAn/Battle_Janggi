@@ -81,3 +81,53 @@ header h1 {
 
 #pieceInfo[data-side="cho"] { color: #4A8FD4; }
 #pieceInfo[data-side="han"] { color: #E03050; }
+
+/* ── Game-over overlay ─────────────────────────────────────── */
+#gameOverlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.78);
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+#gameOverlay.visible { display: flex; }
+
+#gameOverBox {
+  background: #231209;
+  border: 3px solid #8B5E3C;
+  border-radius: 14px;
+  padding: 44px 64px;
+  text-align: center;
+  box-shadow: 0 0 60px rgba(0, 0, 0, 0.9);
+}
+
+#gameOverTitle {
+  font-size: 2.2rem;
+  color: #E8C878;
+  letter-spacing: 4px;
+  margin-bottom: 14px;
+}
+
+#gameOverMsg {
+  color: #C9A86C;
+  font-size: 1.05rem;
+  letter-spacing: 1px;
+  margin-bottom: 30px;
+}
+
+#restartBtn {
+  background: #8B5E3C;
+  color: #F5E6C8;
+  border: none;
+  padding: 12px 36px;
+  font-size: 1.1rem;
+  letter-spacing: 2px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+#restartBtn:hover { background: #A87030; }

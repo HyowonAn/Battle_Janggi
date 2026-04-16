@@ -41,6 +41,19 @@ const PIECE_TYPES = {
 };
 
 // ============================================================
+// Piece Values  (used by AI to prioritise captures)
+// ============================================================
+const PIECE_VALUES = {
+  king:    10000, // effectively infinite — capturing king = instant win
+  cha:     13,
+  po:      7,
+  ma:      5,
+  sang:    3,
+  sa:      2,
+  soldier: 2,
+};
+
+// ============================================================
 // Palace Definitions
 // ============================================================
 const PALACES = {
@@ -98,9 +111,10 @@ const INITIAL_PIECES = [
 // ============================================================
 // Game State
 // ============================================================
-let currentTurn  = 'cho';
+let currentTurn  = 'cho';  // player = cho, AI = han
 let selectedNode = null;
 let validMoves   = [];
+let gameOver     = false;
 
 function initBoard() {
   for (let c = 0; c < CONFIG.COLS; c++)
@@ -132,18 +146,9 @@ function inBounds(col, row) {
 // ============================================================
 // Move Rules — shared palace helper
 // ============================================================
-
-/**
- * Computes all squares reachable in one step along palace lines
- * (orthogonal + X-diagonal) within the given palace object.
- * Does NOT filter friendly pieces — callers must do that.
- *
- * Main diagonal (↘):  (col − colMin) === (row − rowMin)
- * Anti diagonal (↙):  (col − colMin) + (row − rowMin) === span  (span = 2)
- */
 function computePalaceMoves(col, row, palace) {
   const { colMin, colMax, rowMin, rowMax } = palace;
-  const span     = colMax - colMin; // always 2
+  const span     = colMax - colMin;
   const srcMainD = (col - colMin) === (row - rowMin);
   const srcAntiD = (col - colMin) + (row - rowMin) === span;
   const moves    = [];
@@ -153,7 +158,6 @@ function computePalaceMoves(col, row, palace) {
     if (nc >= colMin && nc <= colMax && nr >= rowMin && nr <= rowMax)
       moves.push({ col: nc, row: nr });
   }
-
   for (const [dc, dr] of [[1,1],[-1,1],[1,-1],[-1,-1]]) {
     const nc = col + dc, nr = row + dr;
     if (nc < colMin || nc > colMax || nr < rowMin || nr > rowMax) continue;
@@ -162,17 +166,10 @@ function computePalaceMoves(col, row, palace) {
     if ((srcMainD && dstMainD) || (srcAntiD && dstAntiD))
       moves.push({ col: nc, row: nr });
   }
-
   return moves;
 }
 
-// ============================================================
-// Move Rules — 차(車)
-// ============================================================
-/**
- * Slides any distance H/V. Blocked by any piece.
- * Captures the first enemy piece encountered.
- */
+// ── 차(車) ────────────────────────────────────────────────────
 function getChaMoveSets(col, row, side) {
   const moves = [];
   for (const [dc, dr] of [[1,0],[-1,0],[0,1],[0,-1]]) {
@@ -187,13 +184,7 @@ function getChaMoveSets(col, row, side) {
   return moves;
 }
 
-// ============================================================
-// Move Rules — 궁(王) / 사(士)
-// ============================================================
-/**
- * One step along the player's own palace lines.
- * Friendly pieces excluded.
- */
+// ── 궁(王) / 사(士) ──────────────────────────────────────────
 function getPalaceMoves(col, row, side) {
   return computePalaceMoves(col, row, PALACES[side]).filter(m => {
     const p = nodes[m.col][m.row].piece;
@@ -201,35 +192,19 @@ function getPalaceMoves(col, row, side) {
   });
 }
 
-// ============================================================
-// Move Rules — 마(馬)
-// ============================================================
-/**
- * 1 orthogonal step (stem) then 1 diagonal step.
- * 멱(blocking): if the stem square is occupied, that direction is blocked.
- *
- *  Stem →  destinations
- *  up      (col±1, row−2)
- *  down    (col±1, row+2)
- *  right   (col+2, row±1)
- *  left    (col−2, row±1)
- */
+// ── 마(馬) ────────────────────────────────────────────────────
 const MA_MOVES = [
-  { block: [ 0,-1], dest: [ 1,-2] },
-  { block: [ 0,-1], dest: [-1,-2] },
-  { block: [ 0, 1], dest: [ 1, 2] },
-  { block: [ 0, 1], dest: [-1, 2] },
-  { block: [ 1, 0], dest: [ 2,-1] },
-  { block: [ 1, 0], dest: [ 2, 1] },
-  { block: [-1, 0], dest: [-2,-1] },
-  { block: [-1, 0], dest: [-2, 1] },
+  { block: [ 0,-1], dest: [ 1,-2] }, { block: [ 0,-1], dest: [-1,-2] },
+  { block: [ 0, 1], dest: [ 1, 2] }, { block: [ 0, 1], dest: [-1, 2] },
+  { block: [ 1, 0], dest: [ 2,-1] }, { block: [ 1, 0], dest: [ 2, 1] },
+  { block: [-1, 0], dest: [-2,-1] }, { block: [-1, 0], dest: [-2, 1] },
 ];
 
 function getMaMoveSets(col, row, side) {
   const moves = [];
   for (const { block: [bdc, bdr], dest: [ddc, ddr] } of MA_MOVES) {
     const bc = col + bdc, br = row + bdr;
-    if (!inBounds(bc, br) || nodes[bc][br].piece) continue; // 멱: blocked
+    if (!inBounds(bc, br) || nodes[bc][br].piece) continue;
     const nc = col + ddc, nr = row + ddr;
     if (!inBounds(nc, nr)) continue;
     const t = nodes[nc][nr].piece;
@@ -238,38 +213,21 @@ function getMaMoveSets(col, row, side) {
   return moves;
 }
 
-// ============================================================
-// Move Rules — 상(象)
-// ============================================================
-/**
- * 1 orthogonal step (stem) then 2 diagonal steps in the same lateral direction.
- * Total displacement: (±2, ∓3) or (±3, ∓2).
- * 멱: blocked if the stem square OR the first diagonal square is occupied.
- *
- *  path[0] = stem intermediate
- *  path[1] = first diagonal intermediate  (blocking check)
- *  path[2] = destination
- */
+// ── 상(象) ────────────────────────────────────────────────────
 const SANG_MOVES = [
-  { path: [[ 0,-1], [ 1,-2], [ 2,-3]] },
-  { path: [[ 0,-1], [-1,-2], [-2,-3]] },
-  { path: [[ 0, 1], [ 1, 2], [ 2, 3]] },
-  { path: [[ 0, 1], [-1, 2], [-2, 3]] },
-  { path: [[ 1, 0], [ 2,-1], [ 3,-2]] },
-  { path: [[ 1, 0], [ 2, 1], [ 3, 2]] },
-  { path: [[-1, 0], [-2,-1], [-3,-2]] },
-  { path: [[-1, 0], [-2, 1], [-3, 2]] },
+  { path: [[ 0,-1], [ 1,-2], [ 2,-3]] }, { path: [[ 0,-1], [-1,-2], [-2,-3]] },
+  { path: [[ 0, 1], [ 1, 2], [ 2, 3]] }, { path: [[ 0, 1], [-1, 2], [-2, 3]] },
+  { path: [[ 1, 0], [ 2,-1], [ 3,-2]] }, { path: [[ 1, 0], [ 2, 1], [ 3, 2]] },
+  { path: [[-1, 0], [-2,-1], [-3,-2]] }, { path: [[-1, 0], [-2, 1], [-3, 2]] },
 ];
 
 function getSangMoveSets(col, row, side) {
   const moves = [];
   for (const { path } of SANG_MOVES) {
     const i1c = col + path[0][0], i1r = row + path[0][1];
-    if (!inBounds(i1c, i1r) || nodes[i1c][i1r].piece) continue; // stem blocked
-
+    if (!inBounds(i1c, i1r) || nodes[i1c][i1r].piece) continue;
     const i2c = col + path[1][0], i2r = row + path[1][1];
-    if (!inBounds(i2c, i2r) || nodes[i2c][i2r].piece) continue; // diag-1 blocked
-
+    if (!inBounds(i2c, i2r) || nodes[i2c][i2r].piece) continue;
     const nc = col + path[2][0], nr = row + path[2][1];
     if (!inBounds(nc, nr)) continue;
     const t = nodes[nc][nr].piece;
@@ -278,38 +236,25 @@ function getSangMoveSets(col, row, side) {
   return moves;
 }
 
-// ============================================================
-// Move Rules — 포(包/砲)
-// ============================================================
-/**
- * Must jump over exactly one "bridge" piece to move or capture.
- *
- * Rules:
- *  - 포 CANNOT serve as a bridge (scan stops if a 포 is hit before bridge)
- *  - 포 CANNOT capture another 포 (even after a valid bridge)
- *  - After the bridge, the first empty squares are valid moves;
- *    the first non-포 enemy is a valid capture; any piece stops scanning.
- */
+// ── 포(包/砲) ─────────────────────────────────────────────────
 function getPoMoveSets(col, row, side) {
   const moves = [];
   for (const [dc, dr] of [[1,0],[-1,0],[0,1],[0,-1]]) {
     let nc = col + dc, nr = row + dr;
     let bridgeFound = false;
-
     while (inBounds(nc, nr)) {
       const t = nodes[nc][nr].piece;
-
       if (!bridgeFound) {
-        if (!t) { nc += dc; nr += dr; continue; }       // empty before bridge
-        if (t.type === 'po') break;                       // 포는 다리 불가
-        bridgeFound = true;                               // non-포 piece = bridge
+        if (!t) { nc += dc; nr += dr; continue; }
+        if (t.type === 'po') break;           // 포는 다리 불가
+        bridgeFound = true;
       } else {
         if (!t) {
-          moves.push({ col: nc, row: nr });               // empty after bridge
+          moves.push({ col: nc, row: nr });   // 빈 칸으로 이동
         } else {
           if (t.side !== side && t.type !== 'po')
-            moves.push({ col: nc, row: nr });             // capture non-포 enemy
-          break;                                          // any piece stops scan
+            moves.push({ col: nc, row: nr }); // 적 non-포 포획
+          break;
         }
       }
       nc += dc; nr += dr;
@@ -318,19 +263,9 @@ function getPoMoveSets(col, row, side) {
   return moves;
 }
 
-// ============================================================
-// Move Rules — 졸(卒) / 병(兵)
-// ============================================================
-/**
- * Forward 1 step + lateral 1 step. Never backward.
- * "Forward" = toward enemy territory:
- *   cho 졸 → row increases (+1)
- *   han 병 → row decreases (−1)
- *
- * Inside ANY palace: also gains diagonal-forward moves along the palace X lines.
- */
+// ── 졸(卒) / 병(兵) ───────────────────────────────────────────
 function getSoldierMoves(col, row, side) {
-  const fwd = side === 'cho' ? 1 : -1;
+  const fwd  = side === 'cho' ? 1 : -1;
   const seen = new Set();
   const moves = [];
 
@@ -342,32 +277,26 @@ function getSoldierMoves(col, row, side) {
     if (!t || t.side !== side) moves.push({ col: nc, row: nr });
   };
 
-  // Always available: forward + lateral
-  tryAdd(col,     row + fwd);
-  tryAdd(col + 1, row);
-  tryAdd(col - 1, row);
+  tryAdd(col, row + fwd);   // 전진
+  tryAdd(col + 1, row);     // 우
+  tryAdd(col - 1, row);     // 좌
 
-  // Inside a palace: add diagonal-forward moves along palace X lines
+  // 궁성 안: 대각선 전진 추가
   const palace = Object.values(PALACES).find(p =>
     col >= p.colMin && col <= p.colMax && row >= p.rowMin && row <= p.rowMax
   );
   if (palace) {
     for (const m of computePalaceMoves(col, row, palace)) {
       const dc = m.col - col, dr = m.row - row;
-      // Only diagonal moves (|dc|=1, |dr|=1) that go forward
       if (Math.abs(dc) === 1 && Math.abs(dr) === 1 &&
-          ((side === 'cho' && dr > 0) || (side === 'han' && dr < 0))) {
+          ((side === 'cho' && dr > 0) || (side === 'han' && dr < 0)))
         tryAdd(m.col, m.row);
-      }
     }
   }
-
   return moves;
 }
 
-// ============================================================
-// Move Rules — dispatcher
-// ============================================================
+// ── 이동 규칙 dispatcher ──────────────────────────────────────
 function getValidMoves(piece) {
   const { type, side, col, row } = piece;
   switch (type) {
@@ -386,21 +315,115 @@ function getValidMoves(piece) {
 // Move Execution
 // ============================================================
 function executeMove(fromNode, toNode) {
-  const piece    = fromNode.piece;
+  const moving   = fromNode.piece;
+  const captured = toNode.piece;     // may be null
+
   fromNode.piece = null;
-  // toNode.piece is overwritten — enemy piece is captured (removed) automatically
-  toNode.piece   = { ...piece, col: toNode.col, row: toNode.row };
+  toNode.piece   = { ...moving, col: toNode.col, row: toNode.row };
   selectedNode   = null;
   validMoves     = [];
-  currentTurn    = currentTurn === 'cho' ? 'han' : 'cho';
+
+  // King captured → game over
+  if (captured && captured.type === 'king') {
+    triggerGameOver(moving.side);
+    return;
+  }
+
+  currentTurn = currentTurn === 'cho' ? 'han' : 'cho';
   updateTurnIndicator();
   hidePieceInfo();
 }
 
 // ============================================================
-// Board Drawing
+// AI — Depth-1 greedy
 // ============================================================
 
+/**
+ * Enumerate all legal moves for the AI side ('han').
+ * Strategy:
+ *   1. If any capture is available, take the highest-value piece.
+ *   2. Otherwise, pick a random legal move.
+ */
+function getAIMove() {
+  const all      = [];
+  const captures = [];
+
+  for (let col = 0; col < CONFIG.COLS; col++) {
+    for (let row = 0; row < CONFIG.ROWS; row++) {
+      const piece = nodes[col][row].piece;
+      if (!piece || piece.side !== 'han') continue;
+
+      for (const dest of getValidMoves(piece)) {
+        const fromNode = nodes[col][row];
+        const toNode   = nodes[dest.col][dest.row];
+        all.push({ fromNode, toNode });
+
+        if (toNode.piece) {
+          captures.push({
+            fromNode,
+            toNode,
+            value: PIECE_VALUES[toNode.piece.type] ?? 0,
+          });
+        }
+      }
+    }
+  }
+
+  if (captures.length > 0) {
+    // Highest-value capture wins; ties broken randomly
+    captures.sort((a, b) => b.value - a.value);
+    const best  = captures[0].value;
+    const bests = captures.filter(c => c.value === best);
+    return bests[Math.floor(Math.random() * bests.length)];
+  }
+
+  if (all.length === 0) return null;
+  return all[Math.floor(Math.random() * all.length)];
+}
+
+function runAITurn() {
+  if (gameOver || currentTurn !== 'han') return;
+
+  const move = getAIMove();
+  if (!move) {
+    console.log('[AI] 유효한 수가 없습니다.');
+    return;
+  }
+  executeMove(move.fromNode, move.toNode);
+  render();
+}
+
+// ============================================================
+// Game Over / Restart
+// ============================================================
+function triggerGameOver(winningSide) {
+  gameOver     = true;
+  selectedNode = null;
+  validMoves   = [];
+
+  const isPlayerWin = winningSide === 'cho';
+  document.getElementById('gameOverTitle').textContent =
+    isPlayerWin ? '당신의 승리! 🎉' : 'AI의 승리...';
+  document.getElementById('gameOverMsg').textContent =
+    `${SIDES[winningSide === 'cho' ? 'han' : 'cho'].label}의 왕이 잡혔습니다.`;
+  document.getElementById('gameOverlay').classList.add('visible');
+}
+
+function restartGame() {
+  gameOver     = false;
+  currentTurn  = 'cho';
+  selectedNode = null;
+  validMoves   = [];
+  document.getElementById('gameOverlay').classList.remove('visible');
+  initBoard();
+  updateTurnIndicator();
+  hidePieceInfo();
+  render();
+}
+
+// ============================================================
+// Board Drawing
+// ============================================================
 function drawBackground() {
   const cx = canvas.width / 2, cy = canvas.height / 2;
   const r  = Math.hypot(canvas.width, canvas.height) * 0.55;
@@ -413,16 +436,13 @@ function drawBackground() {
 }
 
 function drawGrid() {
-  ctx.strokeStyle = CONFIG.COLORS.line;
-  ctx.lineWidth   = 1;
+  ctx.strokeStyle = CONFIG.COLORS.line; ctx.lineWidth = 1;
   for (let row = 0; row < CONFIG.ROWS; row++) {
-    const { x: x1, y } = toPixel(0, row);
-    const { x: x2 }    = toPixel(CONFIG.COLS - 1, row);
+    const { x: x1, y } = toPixel(0, row), { x: x2 } = toPixel(CONFIG.COLS - 1, row);
     ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
   }
   for (let col = 0; col < CONFIG.COLS; col++) {
-    const { x, y: y1 } = toPixel(col, 0);
-    const { y: y2 }    = toPixel(col, CONFIG.ROWS - 1);
+    const { x, y: y1 } = toPixel(col, 0), { y: y2 } = toPixel(col, CONFIG.ROWS - 1);
     ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x, y2); ctx.stroke();
   }
 }
@@ -430,8 +450,7 @@ function drawGrid() {
 function drawBorder() {
   const { x: x1, y: y1 } = toPixel(0, 0);
   const { x: x2, y: y2 } = toPixel(CONFIG.COLS - 1, CONFIG.ROWS - 1);
-  ctx.strokeStyle = CONFIG.COLORS.border;
-  ctx.lineWidth   = 2.5;
+  ctx.strokeStyle = CONFIG.COLORS.border; ctx.lineWidth = 2.5;
   ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
 }
 
@@ -466,31 +485,20 @@ function drawIntersectionDots() {
     }
 }
 
-// ============================================================
-// Valid Move Highlights
-// ============================================================
 function drawValidMoveHints() {
   for (const { col, row } of validMoves) {
     const { x, y } = toPixel(col, row);
     ctx.beginPath();
     if (nodes[col][row].piece) {
-      // Capture indicator — glowing ring around the enemy piece
       ctx.arc(x, y, CONFIG.PIECE_RADIUS + 6, 0, Math.PI * 2);
-      ctx.strokeStyle = CONFIG.COLORS.captureHint;
-      ctx.lineWidth   = 3;
-      ctx.stroke();
+      ctx.strokeStyle = CONFIG.COLORS.captureHint; ctx.lineWidth = 3; ctx.stroke();
     } else {
-      // Move indicator — small filled dot
       ctx.arc(x, y, 8, 0, Math.PI * 2);
-      ctx.fillStyle = CONFIG.COLORS.moveHint;
-      ctx.fill();
+      ctx.fillStyle = CONFIG.COLORS.moveHint; ctx.fill();
     }
   }
 }
 
-// ============================================================
-// Piece Drawing
-// ============================================================
 function drawPiece(piece, isSelected) {
   const { x, y } = toPixel(piece.col, piece.row);
   const r    = CONFIG.PIECE_RADIUS;
@@ -542,7 +550,7 @@ function render() {
   drawRiver();
   drawIntersectionDots();
   drawPieces();
-  drawValidMoveHints(); // after pieces so rings overlay correctly
+  drawValidMoveHints();
 }
 
 // ============================================================
@@ -571,9 +579,12 @@ function buildInfoText(piece) {
 }
 
 // ============================================================
-// Click Interaction
+// Click Interaction  (player = cho only)
 // ============================================================
 canvas.addEventListener('click', (e) => {
+  // Block input during game-over or AI's turn
+  if (gameOver || currentTurn !== 'cho') return;
+
   const rect   = canvas.getBoundingClientRect();
   const scaleX = canvas.width  / rect.width;
   const scaleY = canvas.height / rect.height;
@@ -589,7 +600,14 @@ canvas.addEventListener('click', (e) => {
 
   if (selectedNode) {
     if (validMoves.some(m => m.col === col && m.row === row)) {
-      executeMove(selectedNode, node); render(); return;
+      executeMove(selectedNode, node);
+      render();
+      if (!gameOver) {
+        // Show "thinking" label, then fire AI after short random delay
+        document.getElementById('turnText').textContent = '한나라 AI 계산 중...';
+        setTimeout(runAITurn, 500 + Math.random() * 500);
+      }
+      return;
     }
     if (piece && piece.side === currentTurn) {
       selectedNode = node; validMoves = getValidMoves(piece);
@@ -613,6 +631,8 @@ canvas.addEventListener('click', (e) => {
 // ============================================================
 // Init
 // ============================================================
+document.getElementById('restartBtn').addEventListener('click', restartGame);
+
 initBoard();
 updateTurnIndicator();
 render();
