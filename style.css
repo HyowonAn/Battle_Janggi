@@ -33,4 +33,23 @@ header h1 {
     0 0 0 4px #8B5E3C,
     0 0 0 7px #4A2E1A,
     0 16px 48px rgba(0, 0, 0, 0.8);
+  cursor: pointer;
 }
+
+#pieceInfo {
+  min-height: 1.6rem;
+  font-size: 1rem;
+  font-weight: bold;
+  letter-spacing: 1px;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  pointer-events: none;
+}
+
+#pieceInfo.visible {
+  opacity: 1;
+}
+
+#pieceInfo[data-side="cho"] { color: #4A8FD4; }
+#pieceInfo[data-side="han"] { color: #E03050; }
